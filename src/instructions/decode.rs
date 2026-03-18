@@ -9,18 +9,12 @@ pub struct DecodeCtx<'a, B: Bus> {
 
 impl<'a, B: Bus> DecodeCtx<'a, B> {
     pub fn read_ext_word(&mut self) -> Result<u16, CpuError> {
-        let w = self
-            .bus
-            .read_word(self.next_pc)
-            .map_err(|e| CpuError::BusError(e.to_string()))?;
+        let w = self.bus.read_word(self.next_pc)?;
         self.next_pc = self.next_pc.wrapping_add(2);
         Ok(w)
     }
     pub fn read_ext_long(&mut self) -> Result<u32, CpuError> {
-        let w = self
-            .bus
-            .read_long(self.next_pc)
-            .map_err(|e| CpuError::BusError(e.to_string()))?;
+        let w = self.bus.read_long(self.next_pc)?;
         self.next_pc = self.next_pc.wrapping_add(4);
         Ok(w)
     }

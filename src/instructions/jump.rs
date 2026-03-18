@@ -1,119 +1,146 @@
-use tracing::debug;
+use tracing::{debug, trace};
 
 use crate::{
     CpuError, StepResult,
     bus::Bus,
-    helpers::{EaMode, EaModeExtended, EffectiveAddress},
-    instructions::{Instruction, Opcode, bits, decode::DecodeCtx},
+    helpers::{
+        EaMode, EaModeExtended, EffectiveAddress, IndexSpec, decode_index_ext, resolve_indexed_addr,
+    },
+    instructions::{Instruction, Opcode, bits, decode::DecodeCtx, format_value},
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IndexRegKind {
-    Dn,
-    An,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PcIndexSpec {
-    pub index_kind: IndexRegKind,
-    pub index_reg: u8,
-    pub index_long: bool,
-    pub disp8: i8,
-}
-
-fn decode_pc_index_ext(ext: u16) -> PcIndexSpec {
-    let index_kind = if ((ext >> 15) & 1) == 0 {
-        IndexRegKind::Dn
-    } else {
-        IndexRegKind::An
-    };
-    let index_reg = ((ext >> 12) & 0x7) as u8;
-    let index_long = ((ext >> 11) & 1) != 0;
-    let disp8 = (ext as u8) as i8;
-
-    PcIndexSpec {
-        index_kind,
-        index_reg,
-        index_long,
-        disp8,
+fn jmp_cycles(ea: &EffectiveAddress) -> u64 {
+    match ea.mode {
+        EaMode::AddressRegisterIndirect      => 8,
+        EaMode::AddressIndirectDisplacement  => 10,
+        EaMode::AddressIndirectIndex         => 14,
+        EaMode::Extended => match ea.extended_mode {
+            Some(EaModeExtended::AbsoluteShort)  => 10,
+            Some(EaModeExtended::AbsoluteLong)   => 12,
+            Some(EaModeExtended::PcDisplacement) => 10,
+            Some(EaModeExtended::PcIndex)        => 14,
+            _ => 8,
+        },
+        _ => 8,
     }
 }
 
-fn resolve_pc_index(cpu: &crate::cpu::Cpu68000, pc_base: u32, s: PcIndexSpec) -> u32 {
-    let raw_index = match s.index_kind {
-        IndexRegKind::Dn => cpu.d[s.index_reg as usize],
-        IndexRegKind::An => cpu.a[s.index_reg as usize],
-    };
+fn jsr_cycles(ea: &EffectiveAddress) -> u64 {
+    match ea.mode {
+        EaMode::AddressRegisterIndirect      => 16,
+        EaMode::AddressIndirectDisplacement  => 18,
+        EaMode::AddressIndirectIndex         => 22,
+        EaMode::Extended => match ea.extended_mode {
+            Some(EaModeExtended::AbsoluteShort)  => 18,
+            Some(EaModeExtended::AbsoluteLong)   => 20,
+            Some(EaModeExtended::PcDisplacement) => 18,
+            Some(EaModeExtended::PcIndex)        => 22,
+            _ => 16,
+        },
+        _ => 16,
+    }
+}
 
-    let index = if s.index_long {
-        raw_index
-    } else {
-        (raw_index as u16 as i16 as i32) as u32
-    };
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JumpTarget {
+    AnIndirect { base_reg: u8 },
+    AnDisplacement { base_reg: u8, disp: i16 },
+    AnIndex { base_reg: u8, spec: IndexSpec },
+    Absolute(u32),
+    PcDisplacement { base_pc: u32, disp: i16 },
+    PcIndex { base_pc: u32, spec: IndexSpec },
+}
 
-    pc_base
-        .wrapping_add((s.disp8 as i32) as u32)
-        .wrapping_add(index)
+fn resolve_jump_target(cpu: &crate::cpu::Cpu68000, target: JumpTarget) -> u32 {
+    match target {
+        JumpTarget::AnIndirect { base_reg } => cpu.a[base_reg as usize],
+        JumpTarget::AnDisplacement { base_reg, disp } => {
+            cpu.a[base_reg as usize].wrapping_add(disp as i32 as u32)
+        }
+        JumpTarget::AnIndex { base_reg, spec } => {
+            resolve_indexed_addr(cpu, cpu.a[base_reg as usize], spec)
+        }
+        JumpTarget::Absolute(addr) => addr,
+        JumpTarget::PcDisplacement { base_pc, disp } => {
+            base_pc.wrapping_add(disp as i32 as u32)
+        }
+        JumpTarget::PcIndex { base_pc, spec } => resolve_indexed_addr(cpu, base_pc, spec),
+    }
+}
+
+fn decode_jump_target<B: Bus>(
+    ctx: &mut DecodeCtx<B>,
+    ea: EffectiveAddress,
+) -> Result<JumpTarget, CpuError> {
+    match ea.mode {
+        EaMode::AddressRegisterIndirect => Ok(JumpTarget::AnIndirect { base_reg: ea.reg }),
+        EaMode::AddressIndirectDisplacement => {
+            let disp = ctx.read_ext_word()? as i16;
+            Ok(JumpTarget::AnDisplacement {
+                base_reg: ea.reg,
+                disp,
+            })
+        }
+        EaMode::AddressIndirectIndex => {
+            let ext = ctx.read_ext_word()?;
+            Ok(JumpTarget::AnIndex {
+                base_reg: ea.reg,
+                spec: decode_index_ext(ext),
+            })
+        }
+        EaMode::Extended => match ea.extended_mode {
+            Some(op) => match op {
+                EaModeExtended::AbsoluteShort => {
+                    Ok(JumpTarget::Absolute(ctx.read_ext_word()? as i16 as i32 as u32))
+                }
+                EaModeExtended::AbsoluteLong => Ok(JumpTarget::Absolute(ctx.read_ext_long()?)),
+                EaModeExtended::PcDisplacement => {
+                    let base_pc = ctx.next_pc;
+                    let disp = ctx.read_ext_word()? as i16;
+                    Ok(JumpTarget::PcDisplacement { base_pc, disp })
+                }
+                EaModeExtended::PcIndex => {
+                    let base_pc = ctx.next_pc;
+                    let ext = ctx.read_ext_word()?;
+                    Ok(JumpTarget::PcIndex {
+                        base_pc,
+                        spec: decode_index_ext(ext),
+                    })
+                }
+                EaModeExtended::Immediate => Err(CpuError::IllegalInstruction(ctx.opword)),
+            },
+            None => Err(CpuError::IllegalInstruction(ctx.opword)),
+        },
+        _ => Err(CpuError::IllegalInstruction(ctx.opword)),
+    }
 }
 
 pub fn try_decode<B: Bus>(ctx: &mut DecodeCtx<B>) -> Result<Option<Instruction>, CpuError> {
-    // JSR
-    if ctx.opword & 0xFFC0 == 0x4E80 {
-        debug!("decode JSR opword=0x{:04X}", ctx.opword);
-
+    // JMP
+    if ctx.opword & 0xFFC0 == 0x4EC0 {
         let mode = bits(ctx.opword, 5, 3) as u8;
         let reg = bits(ctx.opword, 2, 0) as u8;
-        let ea = EffectiveAddress::new(mode, reg)?;
+        let ea = EffectiveAddress::decode(mode, reg, ctx.opword)?;
+        let target = decode_jump_target(ctx, ea)?;
 
-        let mut target = 0u32;
-        let mut pc_index: Option<PcIndexSpec> = None;
-        let mut pc_index_base = 0u32;
-
-        match ea.mode {
-            EaMode::AddressRegisterIndirect => {
-                // JSR (An) resolved in execute
-            }
-            EaMode::Extended => match ea.extended_mode {
-                Some(op) => match op {
-                    EaModeExtended::AbsoluteShort => {
-                        target = ctx.read_ext_word()? as i16 as i32 as u32;
-                    }
-                    EaModeExtended::AbsoluteLong => {
-                        let hi = ctx.read_ext_word()?;
-                        let lo = ctx.read_ext_word()?;
-                        target = (hi as u32) << 16 | (lo as u32);
-                    }
-                    EaModeExtended::PcDisplacement => {
-                        let base = ctx.next_pc; // PC at extension word address
-                        let disp = ctx.read_ext_word()? as i16 as i32;
-                        target = base.wrapping_add(disp as u32);
-                    }
-                    EaModeExtended::PcIndex => {
-                        pc_index_base = ctx.next_pc; // PC at extension word address
-                        let ext = ctx.read_ext_word()?;
-                        pc_index = Some(decode_pc_index_ext(ext));
-                    }
-                    EaModeExtended::Immediate => {
-                        return Err(CpuError::IllegalInstruction(ctx.opword));
-                    }
-                },
-                None => return Err(CpuError::IllegalInstruction(ctx.opword)),
-            },
-            _ => return Err(CpuError::IllegalInstruction(ctx.opword)),
-        }
-
-        debug!(
-            "decoded JSR ea={:?} target=0x{:08X} pc_index={:?} base=0x{:08X}",
-            ea, target, pc_index, pc_index_base
-        );
+        trace!("decode JMP {} target={:?}", ea, target);
         return Ok(Some(Instruction {
             raw: ctx.opword,
-            opcode: Opcode::JSR {
-                ea,
-                target,
-                pc_index,
-                pc_index_base,
-            },
+            opcode: Opcode::JMP { ea, target },
+        }));
+    }
+
+    // JSR
+    if ctx.opword & 0xFFC0 == 0x4E80 {
+        let mode = bits(ctx.opword, 5, 3) as u8;
+        let reg = bits(ctx.opword, 2, 0) as u8;
+        let ea = EffectiveAddress::decode(mode, reg, ctx.opword)?;
+        let target = decode_jump_target(ctx, ea)?;
+
+        trace!("decode JSR {} target={:?}", ea, target);
+        return Ok(Some(Instruction {
+            raw: ctx.opword,
+            opcode: Opcode::JSR { ea, target },
         }));
     }
     Ok(None)
@@ -125,39 +152,33 @@ pub fn execute<B: crate::bus::Bus>(
     instruction: Instruction,
 ) -> Result<StepResult, crate::cpu::CpuError> {
     match instruction.opcode {
-        Opcode::JSR {
-            ea,
-            target,
-            pc_index,
-            pc_index_base,
-        } => {
+        Opcode::JMP { ea, target } => {
+            let old_pc = cpu.pc;
+            cpu.pc = resolve_jump_target(cpu, target);
+
+            cpu.cycles += jmp_cycles(&ea);
+            debug!(
+                "exec JMP {}: PC {} -> {}",
+                ea,
+                format_value(crate::helpers::EaSize::Long, old_pc),
+                format_value(crate::helpers::EaSize::Long, cpu.pc)
+            );
+        }
+        Opcode::JSR { ea, target } => {
             let old_pc = cpu.pc;
             let old_sp = cpu.a[7];
             cpu.a[7] = cpu.a[7].wrapping_sub(4);
-            bus.write_long(cpu.a[7], cpu.pc)
-                .map_err(|e| CpuError::BusError(e.to_string()))?;
-            match ea.mode {
-                EaMode::AddressRegisterIndirect => cpu.pc = cpu.a[ea.reg as usize],
-                EaMode::Extended => match ea.extended_mode {
-                    Some(EaModeExtended::AbsoluteShort)
-                    | Some(EaModeExtended::AbsoluteLong)
-                    | Some(EaModeExtended::PcDisplacement) => {
-                        cpu.pc = target;
-                    }
-                    Some(EaModeExtended::PcIndex) => {
-                        let spec = pc_index.ok_or(CpuError::IllegalInstruction(instruction.raw))?;
-                        cpu.pc = resolve_pc_index(cpu, pc_index_base, spec);
-                    }
-                    Some(EaModeExtended::Immediate) | None => {
-                        return Err(CpuError::IllegalInstruction(instruction.raw));
-                    }
-                },
-                _ => return Err(CpuError::IllegalInstruction(instruction.raw)),
-            }
+            bus.write_long(cpu.a[7], cpu.pc)?;
+            cpu.pc = resolve_jump_target(cpu, target);
 
+            cpu.cycles += jsr_cycles(&ea);
             debug!(
-                "exec JSR ea={:?} old_pc=0x{:08X} new_pc=0x{:08X} old_sp=0x{:08X} new_sp=0x{:08X}",
-                ea, old_pc, cpu.pc, old_sp, cpu.a[7]
+                "exec JSR {}: return={} SP {} -> {} target={}",
+                ea,
+                format_value(crate::helpers::EaSize::Long, old_pc),
+                format_value(crate::helpers::EaSize::Long, old_sp),
+                format_value(crate::helpers::EaSize::Long, cpu.a[7]),
+                format_value(crate::helpers::EaSize::Long, cpu.pc)
             );
         }
         _ => unreachable!(),

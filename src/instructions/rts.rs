@@ -1,15 +1,15 @@
-use tracing::debug;
+use tracing::{debug, trace};
 
 use crate::{
     CpuError, StepResult,
     bus::Bus,
-    instructions::{Instruction, Opcode, decode::DecodeCtx},
+    instructions::{Instruction, Opcode, decode::DecodeCtx, format_value},
 };
 
 pub fn try_decode<B: Bus>(ctx: &mut DecodeCtx<B>) -> Result<Option<Instruction>, CpuError> {
     // RTS
     if ctx.opword == 0x4E75 {
-        debug!("decode RTS opword=0x{:04X}", ctx.opword);
+        trace!("decode RTS");
 
         return Ok(Some(Instruction {
             raw: ctx.opword,
@@ -29,11 +29,15 @@ pub fn execute<B: crate::bus::Bus>(
             let old_pc = cpu.pc;
 
             let old_sp = cpu.a[7];
-            cpu.pc = bus
-                .read_long(cpu.a[7])
-                .map_err(|e| CpuError::BusError(e.to_string()))?;
+            cpu.pc = bus.read_long(cpu.a[7])?;
             cpu.a[7] = cpu.a[7].wrapping_add(4);
-            debug!("exec RTS old_pc=0x{:08X} new_pc=0x{:08X} old_sp=0x{:08X} new_sp=0x{:08X}", old_pc, cpu.pc, old_sp, cpu.a[7]);
+            debug!(
+                "exec RTS: return {} -> {} SP {} -> {}",
+                format_value(crate::helpers::EaSize::Long, old_pc),
+                format_value(crate::helpers::EaSize::Long, cpu.pc),
+                format_value(crate::helpers::EaSize::Long, old_sp),
+                format_value(crate::helpers::EaSize::Long, cpu.a[7])
+            );
             cpu.cycles += 16;
         }
         _ => unreachable!(),

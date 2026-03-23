@@ -1,20 +1,20 @@
-S_SOURCES = $(wildcard c*.s)
-C_SOURCES = $(wildcard *.c)
-HEADERS = $(wildcard *.h)
+S_SOURCES := $(wildcard *.s)
+C_SOURCES := $(wildcard *.c)
+CPP_SOURCES := $(wildcard *.cpp)
 
-OBJ = ${C_SOURCES:.c=.o} ${S_SOURCES:.s=.o} 
+OBJ := $(C_SOURCES:.c=.o) $(CPP_SOURCES:.cpp=.o) $(S_SOURCES:.s=.o)
 
-os.bin: start.o main.o ${OBJ} Linker.ld
-	m68k-elf-gcc -T Linker.ld -o os.bin -O2 -m68000 -Wall -Wextra -nostdlib start.o  -fno-PIE ${OBJ} -ffreestanding -lgcc
+os.bin: $(OBJ) Linker.ld
+	m68k-elf-gcc -T Linker.ld -o $@ -O3 -m68000 -Wall -Wextra -nostdlib -fno-PIE -ffreestanding $(OBJ) -lgcc
 
 %.o: %.s
 	m68k-elf-as -m68000 -o $@ $<
 
-%.o: %.c %.h
-	m68k-elf-gcc -static-libgcc -m68000 -c $< -o $@ -ffreestanding -nostdlib -O0 -Wall -Wextra -nostdlib -fno-PIC
+%.o: %.c
+	m68k-elf-gcc -static-libgcc -m68000 -c $< -o $@ -ffreestanding -nostdlib -O3 -Wall -Wextra -fno-PIC
 
-%.o: %.cpp %.h
-	m68k-elf-g++ -m68000 -c $< -o $@ -ffreestanding -O2 -Wall -Wextra -nostdlib -fno-PIC
+%.o: %.cpp
+	m68k-elf-g++ -m68000 -c $< -o $@ -ffreestanding -O3 -Wall -Wextra -nostdlib -fno-PIC
 
 clean:
-	rm -rf ${OBJ} main.o start.o
+	rm -rf $(OBJ) os.bin

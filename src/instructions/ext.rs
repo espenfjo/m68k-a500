@@ -4,10 +4,32 @@ use crate::{
     CpuError, StepResult,
     bus::Bus,
     helpers::EaSize,
-    instructions::{ExgKind, Instruction, Opcode, bits, decode::DecodeCtx, format_ccr, format_value},
+    instructions::{
+        ExgKind, Instruction, Opcode, bits, decode::DecodeCtx, format_ccr, format_value,
+    },
 };
 
 pub fn try_decode<B: Bus>(ctx: &mut DecodeCtx<B>) -> Result<Option<Instruction>, CpuError> {
+    // ABCD
+    if ctx.opword & 0xF1F0 == 0xC100 {
+        let ry = bits(ctx.opword, 11, 9) as u8;
+        let rx = bits(ctx.opword, 2, 0) as u8;
+        let predecrement = bits(ctx.opword, 3, 3) != 0;
+        if predecrement {
+            trace!("decode ABCD.B -(A{}), -(A{})", rx, ry);
+        } else {
+            trace!("decode ABCD.B D{}, D{}", rx, ry);
+        }
+        return Ok(Some(Instruction {
+            raw: ctx.opword,
+            opcode: Opcode::ABCD {
+                rx,
+                ry,
+                predecrement,
+            },
+        }));
+    }
+
     // EXG
     if ctx.opword & 0xF000 == 0xC000 {
         let rx = bits(ctx.opword, 11, 9) as u8;
@@ -53,6 +75,78 @@ pub fn execute<B: crate::bus::Bus>(
     instruction: Instruction,
 ) -> Result<StepResult, crate::cpu::CpuError> {
     match instruction.opcode {
+        Opcode::ABCD {
+            rx,
+            ry,
+            predecrement,
+        } => {
+            let x = if cpu.x() { 1u8 } else { 0u8 };
+
+            let (src, dst_before) = if predecrement {
+                let src_ea = crate::helpers::EffectiveAddress::new(0b100, rx)?;
+                let dst_ea = crate::helpers::EffectiveAddress::new(0b100, ry)?;
+                src_ea.pre_adjust(cpu, EaSize::Byte);
+                dst_ea.pre_adjust(cpu, EaSize::Byte);
+                let src = (src_ea.read(EaSize::Byte, cpu, _bus)? & 0xFF) as u8;
+                let dst = (dst_ea.read(EaSize::Byte, cpu, _bus)? & 0xFF) as u8;
+                (src, dst)
+            } else {
+                (
+                    (cpu.d[rx as usize] & 0xFF) as u8,
+                    (cpu.d[ry as usize] & 0xFF) as u8,
+                )
+            };
+
+            let mut lo = (src & 0x0F) + (dst_before & 0x0F) + x;
+            let mut carry = 0u8;
+            if lo > 9 {
+                lo -= 10;
+                carry = 1;
+            }
+
+            let mut hi = ((src >> 4) & 0x0F) + ((dst_before >> 4) & 0x0F) + carry;
+            let carry_out = hi > 9;
+            if carry_out {
+                hi -= 10;
+            }
+
+            let result = (hi << 4) | lo;
+
+            cpu.set_x(carry_out);
+            cpu.set_c(carry_out);
+            if result != 0 {
+                cpu.set_z(false);
+            }
+
+            if predecrement {
+                let dst_ea = crate::helpers::EffectiveAddress::new(0b100, ry)?;
+                dst_ea.write(cpu, _bus, EaSize::Byte, result as u32)?;
+                cpu.cycles += 18;
+                debug!(
+                    "exec ABCD.B -(A{}), -(A{}): {} + {} + X={} -> {} ccr={}",
+                    rx,
+                    ry,
+                    format_value(EaSize::Byte, src as u32),
+                    format_value(EaSize::Byte, dst_before as u32),
+                    x,
+                    format_value(EaSize::Byte, result as u32),
+                    format_ccr(cpu.sr)
+                );
+            } else {
+                cpu.d[ry as usize] = (cpu.d[ry as usize] & 0xFFFF_FF00) | result as u32;
+                cpu.cycles += 6;
+                debug!(
+                    "exec ABCD.B D{}, D{}: {} + {} + X={} -> {} ccr={}",
+                    rx,
+                    ry,
+                    format_value(EaSize::Byte, src as u32),
+                    format_value(EaSize::Byte, dst_before as u32),
+                    x,
+                    format_value(EaSize::Byte, result as u32),
+                    format_ccr(cpu.sr)
+                );
+            }
+        }
         Opcode::EXG { rx, ry, kind } => {
             match kind {
                 ExgKind::DataData => {
@@ -82,9 +176,7 @@ pub fn execute<B: crate::bus::Bus>(
                 ExgKind::DataAddr => {
                     let old_dx = cpu.d[rx as usize];
                     let old_ay = cpu.a[ry as usize];
-                    let tmp = cpu.d[rx as usize];
-                    cpu.d[rx as usize] = cpu.a[ry as usize];
-                    cpu.a[ry as usize] = tmp;
+                    std::mem::swap(&mut cpu.d[rx as usize], &mut cpu.a[ry as usize]);
                     debug!(
                         "exec EXG D{}, A{}: {} <-> {}",
                         rx,

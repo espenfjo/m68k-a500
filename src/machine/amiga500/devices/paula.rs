@@ -25,10 +25,11 @@ pub struct SerialDevice {
     last_serdat: u16,
     mirror_to_stdout: bool,
     stdin: Option<mpsc::Receiver<u8>>,
+    serial_keyboard: bool,
 }
 
 impl SerialDevice {
-    pub fn new(mirror_to_stdout: bool, rx: Option<Receiver<u8>>) -> Self {
+    pub fn new(mirror_to_stdout: bool, serial_keyboard: bool, rx: Option<Receiver<u8>>) -> Self {
         let mut device = Self {
             current_rx: None,
             rx_queue: VecDeque::new(),
@@ -36,6 +37,7 @@ impl SerialDevice {
             last_serdat: 0,
             mirror_to_stdout,
             stdin: rx,
+            serial_keyboard,
         };
         device.power_on_state();
         device
@@ -105,14 +107,16 @@ impl SerialDevice {
     }
 
     pub fn poll_host_device(&mut self) {
-        let mut pending = Vec::new();
-        let Some(rx) = &self.stdin else { return };
-        while let Ok(byte) = rx.try_recv() {
-            pending.push(byte);
-        }
+        if self.serial_keyboard {
+            let mut pending = Vec::new();
+            let Some(rx) = &self.stdin else { return };
+            while let Ok(byte) = rx.try_recv() {
+                pending.push(byte);
+            }
 
-        for byte in pending {
-            self.queue_rx_byte(byte);
+            for byte in pending {
+                self.queue_rx_byte(byte);
+            }
         }
     }
 }

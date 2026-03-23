@@ -11,14 +11,14 @@ use crate::{
 
 fn jmp_cycles(ea: &EffectiveAddress) -> u64 {
     match ea.mode {
-        EaMode::AddressRegisterIndirect      => 8,
-        EaMode::AddressIndirectDisplacement  => 10,
-        EaMode::AddressIndirectIndex         => 14,
+        EaMode::AddressRegisterIndirect => 8,
+        EaMode::AddressIndirectDisplacement => 10,
+        EaMode::AddressIndirectIndex => 14,
         EaMode::Extended => match ea.extended_mode {
-            Some(EaModeExtended::AbsoluteShort)  => 10,
-            Some(EaModeExtended::AbsoluteLong)   => 12,
+            Some(EaModeExtended::AbsoluteShort) => 10,
+            Some(EaModeExtended::AbsoluteLong) => 12,
             Some(EaModeExtended::PcDisplacement) => 10,
-            Some(EaModeExtended::PcIndex)        => 14,
+            Some(EaModeExtended::PcIndex) => 14,
             _ => 8,
         },
         _ => 8,
@@ -27,14 +27,14 @@ fn jmp_cycles(ea: &EffectiveAddress) -> u64 {
 
 fn jsr_cycles(ea: &EffectiveAddress) -> u64 {
     match ea.mode {
-        EaMode::AddressRegisterIndirect      => 16,
-        EaMode::AddressIndirectDisplacement  => 18,
-        EaMode::AddressIndirectIndex         => 22,
+        EaMode::AddressRegisterIndirect => 16,
+        EaMode::AddressIndirectDisplacement => 18,
+        EaMode::AddressIndirectIndex => 22,
         EaMode::Extended => match ea.extended_mode {
-            Some(EaModeExtended::AbsoluteShort)  => 18,
-            Some(EaModeExtended::AbsoluteLong)   => 20,
+            Some(EaModeExtended::AbsoluteShort) => 18,
+            Some(EaModeExtended::AbsoluteLong) => 20,
             Some(EaModeExtended::PcDisplacement) => 18,
-            Some(EaModeExtended::PcIndex)        => 22,
+            Some(EaModeExtended::PcIndex) => 22,
             _ => 16,
         },
         _ => 16,
@@ -61,9 +61,7 @@ fn resolve_jump_target(cpu: &crate::cpu::Cpu68000, target: JumpTarget) -> u32 {
             resolve_indexed_addr(cpu, cpu.a[base_reg as usize], spec)
         }
         JumpTarget::Absolute(addr) => addr,
-        JumpTarget::PcDisplacement { base_pc, disp } => {
-            base_pc.wrapping_add(disp as i32 as u32)
-        }
+        JumpTarget::PcDisplacement { base_pc, disp } => base_pc.wrapping_add(disp as i32 as u32),
         JumpTarget::PcIndex { base_pc, spec } => resolve_indexed_addr(cpu, base_pc, spec),
     }
 }
@@ -90,9 +88,9 @@ fn decode_jump_target<B: Bus>(
         }
         EaMode::Extended => match ea.extended_mode {
             Some(op) => match op {
-                EaModeExtended::AbsoluteShort => {
-                    Ok(JumpTarget::Absolute(ctx.read_ext_word()? as i16 as i32 as u32))
-                }
+                EaModeExtended::AbsoluteShort => Ok(JumpTarget::Absolute(
+                    ctx.read_ext_word()? as i16 as i32 as u32,
+                )),
                 EaModeExtended::AbsoluteLong => Ok(JumpTarget::Absolute(ctx.read_ext_long()?)),
                 EaModeExtended::PcDisplacement => {
                     let base_pc = ctx.next_pc;

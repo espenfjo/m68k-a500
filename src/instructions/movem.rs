@@ -145,7 +145,7 @@ pub fn execute<B: Bus>(
                 EaSize::Long => 4u32,
                 EaSize::Byte => unreachable!(),
             };
-            let register_count = reg_mask.count_ones() as u32;
+            let register_count = reg_mask.count_ones();
             if mem_to_regs {
                 let start_addr = ea.resolve_addr(cpu, bus)?;
                 let final_addr = start_addr.wrapping_add(stride.wrapping_mul(register_count));
@@ -173,8 +173,13 @@ pub fn execute<B: Bus>(
                         format_value(EaSize::Long, value)
                     );
 
-                    if ea.mode == EaMode::AddressRegisterIndirectPostInc && reg_idx == (8 + ea.reg) {
-                        changes.push(format!("{}={}", name, format_value(EaSize::Long, final_addr)));
+                    if ea.mode == EaMode::AddressRegisterIndirectPostInc && reg_idx == (8 + ea.reg)
+                    {
+                        changes.push(format!(
+                            "{}={}",
+                            name,
+                            format_value(EaSize::Long, final_addr)
+                        ));
                     } else if reg_idx < 8 {
                         cpu.d[reg_idx as usize] = value;
                         changes.push(format!("{}={}", name, format_value(EaSize::Long, value)));
@@ -208,8 +213,8 @@ pub fn execute<B: Bus>(
                 };
 
                 let start_addr = if ea.mode == EaMode::AddressRegisterIndirectPreDec {
-                    let start = cpu.a[ea.reg as usize]
-                        .wrapping_sub(stride.wrapping_mul(register_count));
+                    let start =
+                        cpu.a[ea.reg as usize].wrapping_sub(stride.wrapping_mul(register_count));
                     cpu.a[ea.reg as usize] = start;
                     start
                 } else {

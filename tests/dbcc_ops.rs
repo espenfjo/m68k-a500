@@ -7,12 +7,7 @@ fn write_vector_table(ram: &mut Ram, initial_sp: u32, initial_pc: u32) {
     ram.write_long(0x0004, initial_pc).unwrap();
 }
 
-fn run_single_step(
-    opword: u16,
-    disp: i16,
-    d0: u32,
-    z: bool,
-) -> (Cpu68000, Ram) {
+fn run_single_step(opword: u16, disp: i16, d0: u32, z: bool) -> (Cpu68000, Ram) {
     let mut ram = Ram::new(1024 * 1024);
     write_vector_table(&mut ram, 0x0008_0000, 0x0000_0100);
     ram.write_word(0x0100, opword).unwrap();

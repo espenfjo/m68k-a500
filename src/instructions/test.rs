@@ -214,9 +214,9 @@ pub fn execute<B: crate::bus::Bus>(
             let bit_set = ((value >> bit_index) & 1) != 0;
             cpu.set_z(!bit_set);
             cpu.cycles += match (ea.mode == EaMode::DataRegisterDirect, &source) {
-                (true,  BitTestSource::Register(_))  => 6,  // BTST Dn,Dn
-                (true,  BitTestSource::Immediate(_)) => 10, // BTST #n,Dn
-                (false, BitTestSource::Register(_))  => 4 + ea_r_cycles(&ea, EaSize::Byte),
+                (true, BitTestSource::Register(_)) => 6,   // BTST Dn,Dn
+                (true, BitTestSource::Immediate(_)) => 10, // BTST #n,Dn
+                (false, BitTestSource::Register(_)) => 4 + ea_r_cycles(&ea, EaSize::Byte),
                 (false, BitTestSource::Immediate(_)) => 8 + ea_r_cycles(&ea, EaSize::Byte),
             };
             debug!(
@@ -238,7 +238,9 @@ pub fn execute<B: crate::bus::Bus>(
 
             let latched_addr = if matches!(
                 ea.mode,
-                EaMode::AddressIndirectDisplacement | EaMode::AddressIndirectIndex | EaMode::Extended
+                EaMode::AddressIndirectDisplacement
+                    | EaMode::AddressIndirectIndex
+                    | EaMode::Extended
             ) {
                 Some(ea.resolve_addr(cpu, bus)?)
             } else {
@@ -317,7 +319,9 @@ pub fn execute<B: crate::bus::Bus>(
 
             let latched_addr = if matches!(
                 ea.mode,
-                EaMode::AddressIndirectDisplacement | EaMode::AddressIndirectIndex | EaMode::Extended
+                EaMode::AddressIndirectDisplacement
+                    | EaMode::AddressIndirectIndex
+                    | EaMode::Extended
             ) {
                 Some(ea.resolve_addr(cpu, bus)?)
             } else {
@@ -396,7 +400,9 @@ pub fn execute<B: crate::bus::Bus>(
 
             let latched_addr = if matches!(
                 ea.mode,
-                EaMode::AddressIndirectDisplacement | EaMode::AddressIndirectIndex | EaMode::Extended
+                EaMode::AddressIndirectDisplacement
+                    | EaMode::AddressIndirectIndex
+                    | EaMode::Extended
             ) {
                 Some(ea.resolve_addr(cpu, bus)?)
             } else {

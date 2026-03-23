@@ -84,12 +84,7 @@ pub fn try_decode<B: Bus>(ctx: &mut DecodeCtx<B>) -> Result<Option<Instruction>,
             _ => return Err(CpuError::IllegalInstruction(ctx.opword)),
         };
 
-        trace!(
-            "decode LEA {} -> A{} target={:?}",
-            ea,
-            reg,
-            target
-        );
+        trace!("decode LEA {} -> A{} target={:?}", ea, reg, target);
         return Ok(Some(Instruction {
             raw: ctx.opword,
             opcode: Opcode::LEA { reg, ea, target },
@@ -109,11 +104,9 @@ pub fn execute<B: crate::bus::Bus>(
             cpu.a[reg as usize] = resolve_lea_target(cpu, target);
             // LEA timing from M68000 User Manual
             cpu.cycles += match target {
-                LeaTarget::AnIndirect { .. }       => 4,
-                LeaTarget::AnDisplacement { .. }
-                | LeaTarget::PcDisplacement { .. } => 8,
-                LeaTarget::AnIndex { .. }
-                | LeaTarget::PcIndex { .. }        => 12,
+                LeaTarget::AnIndirect { .. } => 4,
+                LeaTarget::AnDisplacement { .. } | LeaTarget::PcDisplacement { .. } => 8,
+                LeaTarget::AnIndex { .. } | LeaTarget::PcIndex { .. } => 12,
                 LeaTarget::Absolute(_) => 12, // AbsoluteShort=8, AbsoluteLong=12; 12 is safe upper bound
             };
             debug!(

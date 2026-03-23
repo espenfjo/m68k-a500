@@ -18,7 +18,7 @@ pub mod shift;
 pub mod swap;
 pub mod test;
 
-use std::fmt::{Display, write};
+use std::fmt::Display;
 
 use crate::{
     bus::Bus,
@@ -48,7 +48,11 @@ pub enum ShiftCountSource {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Opcode {
-    ADBC,
+    ABCD {
+        rx: u8,
+        ry: u8,
+        predecrement: bool,
+    },
     ANDItoSR {
         data: u16,
     },
@@ -157,13 +161,29 @@ pub enum Opcode {
         condition: BccCondition,
         ea: EffectiveAddress,
     },
-    DIVS,
+    DIVS {
+        reg: u8,
+        ea: EffectiveAddress,
+        size: EaSize,
+    },
     DIVU {
         reg: u8,
         ea: EffectiveAddress,
         size: EaSize,
     },
-    EOR,
+    EORI {
+        size: EaSize,
+        ea: EffectiveAddress,
+        data: u32,
+    },
+    EOR {
+        reg: u8,
+        size: EaSize,
+        ea: EffectiveAddress,
+    },
+    EORItoSR {
+        data: u16,
+    },
     EXG {
         rx: u8,
         ry: u8,
@@ -231,7 +251,10 @@ pub enum Opcode {
         reg: u16,
         data: i8,
     },
-    MULS,
+    MULS {
+        reg: u8,
+        ea: EffectiveAddress,
+    },
     MULU {
         reg: u8,
         ea: EffectiveAddress,
@@ -265,20 +288,26 @@ pub enum Opcode {
         target: pea::PeaTarget,
     },
     RESET,
-    ROL,
     ROLReg {
         reg: u8,
         size: EaSize,
         count: ShiftCountSource,
     },
-    ROR,
     RORReg {
         reg: u8,
         size: EaSize,
         count: ShiftCountSource,
     },
-    ROXL,
-    ROXR,
+    ROXLReg {
+        reg: u8,
+        size: EaSize,
+        count: ShiftCountSource,
+    },
+    ROXRReg {
+        reg: u8,
+        size: EaSize,
+        count: ShiftCountSource,
+    },
     RTE,
     RTR,
     RTS,
@@ -334,6 +363,17 @@ impl Display for Opcode {
                 write!(f, "ADDQ{} #{} -> {}", size.suffix(), data, ea)
             }
             Opcode::ANDItoSR { data } => write!(f, "ANDI #0x{data:04X} -> SR"),
+            Opcode::ABCD {
+                rx,
+                ry,
+                predecrement,
+            } => {
+                if *predecrement {
+                    write!(f, "ABCD.B -(A{}), -(A{})", rx, ry)
+                } else {
+                    write!(f, "ABCD.B D{}, D{}", rx, ry)
+                }
+            }
             Opcode::ANDI { size, ea, data } => {
                 write!(
                     f,
@@ -408,7 +448,7 @@ impl Display for Opcode {
                 BitTestSource::Immediate(bit) => write!(f, "BTST #{} with {}", bit, ea),
                 BitTestSource::Register(reg) => write!(f, "BTST D{} with {}", reg, ea),
             },
-            Opcode::CLR { ea, size } => {
+            Opcode::CLR { ea, .. } => {
                 write!(f, "CLR {}", ea)
             }
             Opcode::NEG { ea, size } => write!(f, "NEG{} {}", size.suffix(), ea),
@@ -440,9 +480,23 @@ impl Display for Opcode {
             Opcode::SCC { condition, ea } => {
                 write!(f, "{} {}", scc_name(*condition), ea)
             }
-            Opcode::DIVU { reg, ea, size } => {
-                write!(f, "DIVU{} {} -> {}", size.suffix(), reg, ea)
+            Opcode::DIVS { reg, ea, size } => {
+                write!(f, "DIVS{} {} -> D{}", size.suffix(), ea, reg)
             }
+            Opcode::DIVU { reg, ea, size } => {
+                write!(f, "DIVU{} {} -> D{}", size.suffix(), ea, reg)
+            }
+            Opcode::EORI { size, ea, data } => {
+                write!(
+                    f,
+                    "EORI{} #{} -> {}",
+                    size.suffix(),
+                    format_value(*size, *data),
+                    ea
+                )
+            }
+            Opcode::EOR { reg, size, ea } => write!(f, "EOR{} D{} -> {}", size.suffix(), reg, ea),
+            Opcode::EORItoSR { data } => write!(f, "EORI #0x{data:04X} -> SR"),
             Opcode::EXG { rx, ry, kind } => match kind {
                 ExgKind::DataData => write!(f, "EXG D{}, D{}", rx, ry),
                 ExgKind::AddrAddr => write!(f, "EXG A{}, A{}", rx, ry),
@@ -466,18 +520,42 @@ impl Display for Opcode {
             Opcode::LINK { reg, word } => write!(f, "LINK A{} #{}", reg, word),
             Opcode::ASL { ea } => write!(f, "ASL.W {}", ea),
             Opcode::ASLReg { reg, size, count } => {
-                write!(f, "ASL{} {} -> D{}", size.suffix(), format_shift_count(*count), reg)
+                write!(
+                    f,
+                    "ASL{} {} -> D{}",
+                    size.suffix(),
+                    format_shift_count(*count),
+                    reg
+                )
             }
             Opcode::ASR { reg, size, count } => {
-                write!(f, "ASR{} {} -> D{}", size.suffix(), format_shift_count(*count), reg)
+                write!(
+                    f,
+                    "ASR{} {} -> D{}",
+                    size.suffix(),
+                    format_shift_count(*count),
+                    reg
+                )
             }
             Opcode::ASRM { ea } => write!(f, "ASR.W {}", ea),
             Opcode::LSL { ea } => write!(f, "LSL.W {}", ea),
             Opcode::LSLReg { reg, size, count } => {
-                write!(f, "LSL{} {} -> D{}", size.suffix(), format_shift_count(*count), reg)
+                write!(
+                    f,
+                    "LSL{} {} -> D{}",
+                    size.suffix(),
+                    format_shift_count(*count),
+                    reg
+                )
             }
             Opcode::LSR { reg, size, count } => {
-                write!(f, "LSR{} {} -> D{}", size.suffix(), format_shift_count(*count), reg)
+                write!(
+                    f,
+                    "LSR{} {} -> D{}",
+                    size.suffix(),
+                    format_shift_count(*count),
+                    reg
+                )
             }
             Opcode::LSRM { ea } => write!(f, "LSR.W {}", ea),
             Opcode::MOVE { size, dst, src } => {
@@ -506,6 +584,7 @@ impl Display for Opcode {
                 }
             }
             Opcode::MOVEQ { reg, data } => write!(f, "MOVEQ #{} -> D{}", data, reg),
+            Opcode::MULS { reg, ea } => write!(f, "MULS.W {} -> D{}", ea, reg),
             Opcode::MULU { reg, ea } => write!(f, "MULU.W {} -> D{}", ea, reg),
             Opcode::NOP => write!(f, "NOP"),
             Opcode::NOT { ea, size } => write!(f, "NOT{} {}", size.suffix(), ea),
@@ -532,10 +611,40 @@ impl Display for Opcode {
             }
             Opcode::ORItoSR { data } => write!(f, "ORI #0x{data:04X} -> SR"),
             Opcode::ROLReg { reg, size, count } => {
-                write!(f, "ROL{} {} -> D{}", size.suffix(), format_shift_count(*count), reg)
+                write!(
+                    f,
+                    "ROL{} {} -> D{}",
+                    size.suffix(),
+                    format_shift_count(*count),
+                    reg
+                )
             }
             Opcode::RORReg { reg, size, count } => {
-                write!(f, "ROR{} {} -> D{}", size.suffix(), format_shift_count(*count), reg)
+                write!(
+                    f,
+                    "ROR{} {} -> D{}",
+                    size.suffix(),
+                    format_shift_count(*count),
+                    reg
+                )
+            }
+            Opcode::ROXLReg { reg, size, count } => {
+                write!(
+                    f,
+                    "ROXL{} {} -> D{}",
+                    size.suffix(),
+                    format_shift_count(*count),
+                    reg
+                )
+            }
+            Opcode::ROXRReg { reg, size, count } => {
+                write!(
+                    f,
+                    "ROXR{} {} -> D{}",
+                    size.suffix(),
+                    format_shift_count(*count),
+                    reg
+                )
             }
             Opcode::PEA { ea, .. } => write!(f, "PEA {}", ea),
             Opcode::RESET => write!(f, "RESET"),
@@ -586,14 +695,14 @@ pub fn decode<B: Bus>(ctx: &mut DecodeCtx<B>) -> Result<Instruction, CpuError> {
     if let Some(i) = instructions::add_sub::try_decode(ctx)? {return Ok(i);}  
 
     if let Some(i) = instructions::bra::try_decode(ctx)? {return Ok(i);}  
+    if let Some(i) = instructions::or::try_decode(ctx)? {return Ok(i);}  
     if let Some(i) = instructions::cmp::try_decode(ctx)? {return Ok(i);}  
     if let Some(i) = instructions::nop_stop::try_decode(ctx)? {return Ok(i);}    
     if let Some(i) = instructions::test::try_decode(ctx)? {return Ok(i);}
     if let Some(i) = instructions::jump::try_decode(ctx)? {return Ok(i);}
     if let Some(i) = instructions::rts::try_decode(ctx)? {return Ok(i);}
     if let Some(i) = instructions::lea::try_decode(ctx)? {return Ok(i);}
-    if let Some(i) = instructions::or::try_decode(ctx)? {return Ok(i);}
-    if let Some(i) = instructions::link::try_decode(ctx)? {return Ok(i);}
+    if let Some(i) = instructions::link::try_decode(ctx)? {return Ok(i);}  
     if let Some(i) = instructions::pea::try_decode(ctx)? {return Ok(i);}
     if let Some(i) = instructions::ext::try_decode(ctx)? {return Ok(i);}
     if let Some(i) = instructions::shift::try_decode(ctx)? {return Ok(i);}

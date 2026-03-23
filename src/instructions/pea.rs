@@ -55,9 +55,10 @@ fn decode_pea_target<B: Bus>(
             })
         }
         EaMode::Extended => match ea.extended_mode {
-            Some(EaModeExtended::AbsoluteShort) => {
-                Ok(PeaTarget::Absolute(ctx.read_ext_word()? as i16 as i32 as u32))
-            }
+            Some(EaModeExtended::AbsoluteShort) => Ok(PeaTarget::Absolute(ctx.read_ext_word()?
+                as i16
+                as i32
+                as u32)),
             Some(EaModeExtended::AbsoluteLong) => Ok(PeaTarget::Absolute(ctx.read_ext_long()?)),
             Some(EaModeExtended::PcDisplacement) => {
                 let base_pc = ctx.next_pc;

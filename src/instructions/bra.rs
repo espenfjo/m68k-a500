@@ -162,7 +162,13 @@ pub fn try_decode<B: Bus>(ctx: &mut DecodeCtx<B>) -> Result<Option<Instruction>,
         let reg = bits(ctx.opword, 2, 0) as u8;
         let disp = ctx.read_ext_word()? as i16;
 
-        trace!("decode {} D{} disp={} (0x{:04X})", dbcc_name(condition), reg, disp, ctx.opword);
+        trace!(
+            "decode {} D{} disp={} (0x{:04X})",
+            dbcc_name(condition),
+            reg,
+            disp,
+            ctx.opword
+        );
         return Ok(Some(Instruction {
             raw: ctx.opword,
             opcode: Opcode::DBCC {
@@ -298,11 +304,7 @@ pub fn execute<B: crate::bus::Bus>(
 
             debug!(
                 "exec BSR disp={} return=0x{:08X} SP 0x{:08X} -> 0x{:08X} target=0x{:08X}",
-                disp,
-                return_pc,
-                old_sp,
-                cpu.a[7],
-                target_pc
+                disp, return_pc, old_sp, cpu.a[7], target_pc
             );
             trace!("BSR decision=branch pc=0x{:08X}", cpu.pc);
         }

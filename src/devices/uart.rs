@@ -1,3 +1,5 @@
+use std::io::{self, Write};
+
 pub struct Uart;
 
 impl Default for Uart {
@@ -22,7 +24,7 @@ impl Uart {
         match addr {
             0x00F000 => {
                 print!("{}", value as char);
-                //let _ = io::stdout().flush();
+                let _ = io::stdout().flush();
             }
             _ => {}
         }

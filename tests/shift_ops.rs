@@ -1,6 +1,6 @@
+use m68k_emulator::Cpu68000;
 use m68k_emulator::bus::Bus;
 use m68k_emulator::memory::Ram;
-use m68k_emulator::Cpu68000;
 
 fn write_vector_table(ram: &mut Ram, initial_sp: u32, initial_pc: u32) {
     ram.write_long(0x0000, initial_sp).unwrap();
@@ -111,6 +111,29 @@ fn asr_l_register_count_decodes_and_shifts_register() {
     assert_eq!(cpu.d[0], 0xE000_0001);
     assert!(cpu.c());
     assert!(cpu.x());
+    assert!(!cpu.z());
+    assert!(cpu.n());
+    assert!(!cpu.v());
+}
+
+#[test]
+fn roxl_b_immediate_decodes_and_rotates_through_extend() {
+    let mut ram = Ram::new(1024 * 1024);
+    write_vector_table(&mut ram, 0x0008_0000, 0x0000_0100);
+
+    // ROXL.B #1, D5
+    ram.write_word(0x0100, 0xE315).unwrap();
+
+    let mut cpu = Cpu68000::new();
+    cpu.reset(&mut ram).unwrap();
+    cpu.d[5] = 0x1234_0040;
+    cpu.set_x(true);
+
+    cpu.step(&mut ram).unwrap();
+
+    assert_eq!(cpu.d[5], 0x1234_0081);
+    assert!(!cpu.c());
+    assert!(!cpu.x());
     assert!(!cpu.z());
     assert!(cpu.n());
     assert!(!cpu.v());

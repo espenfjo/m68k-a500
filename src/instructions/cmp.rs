@@ -205,7 +205,8 @@ pub fn execute<B: crate::bus::Bus>(
                 }
             };
             // CMP <ea>,Dn: B/W = 4+ea_r; L = 6+ea_r
-            cpu.cycles += (if matches!(size, EaSize::Long) { 6 } else { 4 }) + ea_r_cycles(&ea, size);
+            cpu.cycles +=
+                (if matches!(size, EaSize::Long) { 6 } else { 4 }) + ea_r_cycles(&ea, size);
             debug!(
                 "exec CMP{} {} with D{} value={} result={} ccr={}",
                 size.suffix(),

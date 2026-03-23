@@ -337,8 +337,8 @@ pub fn execute<B: crate::bus::Bus>(
                 }
             };
             // SUBI Dn: 8 (B/W), 16 (L); memory: + ea_rmw_cycles
-            cpu.cycles += (if matches!(size, EaSize::Long) { 16 } else { 8 })
-                + ea_rmw_cycles(&ea, size);
+            cpu.cycles +=
+                (if matches!(size, EaSize::Long) { 16 } else { 8 }) + ea_rmw_cycles(&ea, size);
 
             ea.post_adjust(cpu, size);
             debug!(
@@ -425,8 +425,8 @@ pub fn execute<B: crate::bus::Bus>(
                 }
             };
             // ADDI Dn: 8 (B/W), 16 (L); memory: + ea_rmw_cycles
-            cpu.cycles += (if matches!(size, EaSize::Long) { 16 } else { 8 })
-                + ea_rmw_cycles(&ea, size);
+            cpu.cycles +=
+                (if matches!(size, EaSize::Long) { 16 } else { 8 }) + ea_rmw_cycles(&ea, size);
 
             ea.post_adjust(cpu, size);
             debug!(
@@ -520,7 +520,13 @@ pub fn execute<B: crate::bus::Bus>(
             };
             // SUBQ: Dn B/W=4, L=8; An=8; mem B/W = 4+ea_rmw, L = 8+ea_rmw
             cpu.cycles += match ea.mode {
-                EaMode::DataRegisterDirect => if matches!(size, EaSize::Long) { 8 } else { 4 },
+                EaMode::DataRegisterDirect => {
+                    if matches!(size, EaSize::Long) {
+                        8
+                    } else {
+                        4
+                    }
+                }
                 EaMode::AddressRegisterDirect => 8,
                 _ => (if matches!(size, EaSize::Long) { 8 } else { 4 }) + ea_rmw_cycles(&ea, size),
             };
@@ -618,7 +624,13 @@ pub fn execute<B: crate::bus::Bus>(
             };
             // ADDQ: Dn B/W=4, L=8; An=8; mem B/W = 4+ea_rmw, L = 8+ea_rmw
             cpu.cycles += match ea.mode {
-                EaMode::DataRegisterDirect => if matches!(size, EaSize::Long) { 8 } else { 4 },
+                EaMode::DataRegisterDirect => {
+                    if matches!(size, EaSize::Long) {
+                        8
+                    } else {
+                        4
+                    }
+                }
                 EaMode::AddressRegisterDirect => 8,
                 _ => (if matches!(size, EaSize::Long) { 8 } else { 4 }) + ea_rmw_cycles(&ea, size),
             };

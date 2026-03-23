@@ -38,6 +38,32 @@ fn shift_count_desc(count: ShiftCountSource) -> String {
     }
 }
 
+fn roxl_once(value: u32, size: EaSize, x_in: bool) -> (u32, bool) {
+    let msb_mask = match size {
+        EaSize::Byte => 0x80,
+        EaSize::Word => 0x8000,
+        EaSize::Long => 0x8000_0000,
+    };
+    let carry = (value & msb_mask) != 0;
+    let shifted = ((value << 1) | u32::from(x_in)) & size.mask();
+    (shifted, carry)
+}
+
+fn roxr_once(value: u32, size: EaSize, x_in: bool) -> (u32, bool) {
+    let carry = (value & 0x01) != 0;
+    let x_mask = if x_in {
+        match size {
+            EaSize::Byte => 0x80,
+            EaSize::Word => 0x8000,
+            EaSize::Long => 0x8000_0000,
+        }
+    } else {
+        0
+    };
+    let shifted = ((value >> 1) | x_mask) & size.mask();
+    (shifted, carry)
+}
+
 pub fn try_decode<B: Bus>(ctx: &mut DecodeCtx<B>) -> Result<Option<Instruction>, CpuError> {
     // Memory shift/rotate group. Support AS/LS word shifts on memory.
     if ctx.opword & 0xF0C0 == 0xE0C0 && bits(ctx.opword, 11, 9) <= 0b011 {
@@ -76,9 +102,9 @@ pub fn try_decode<B: Bus>(ctx: &mut DecodeCtx<B>) -> Result<Option<Instruction>,
         }));
     }
 
-    // Register shift/rotate group. Support immediate-count AS/LS shifts and
-    // plain rotates on data registers.
-    if ctx.opword & 0xF000 == 0xE000 && bits(ctx.opword, 4, 3) != 0b10 {
+    // Register shift/rotate group. Support immediate/register-count shifts and
+    // rotates on data registers.
+    if ctx.opword & 0xF000 == 0xE000 {
         let direction_left = bits(ctx.opword, 8, 8) != 0;
         let count_from_reg = bits(ctx.opword, 5, 5) != 0;
         let count_bits = bits(ctx.opword, 11, 9) as u8;
@@ -125,6 +151,22 @@ pub fn try_decode<B: Bus>(ctx: &mut DecodeCtx<B>) -> Result<Option<Instruction>,
             return Ok(Some(Instruction {
                 raw: ctx.opword,
                 opcode: Opcode::LSLReg { reg, size, count },
+            }));
+        }
+
+        if kind == 0b10 && !direction_left {
+            trace!("decode ROXR{} {} -> D{}", size.suffix(), count_desc, reg);
+            return Ok(Some(Instruction {
+                raw: ctx.opword,
+                opcode: Opcode::ROXRReg { reg, size, count },
+            }));
+        }
+
+        if kind == 0b10 && direction_left {
+            trace!("decode ROXL{} {} -> D{}", size.suffix(), count_desc, reg);
+            return Ok(Some(Instruction {
+                raw: ctx.opword,
+                opcode: Opcode::ROXLReg { reg, size, count },
             }));
         }
 
@@ -516,6 +558,88 @@ pub fn execute<B: crate::bus::Bus>(
                 format_ccr(cpu.sr)
             );
         }
+        Opcode::ROXLReg { reg, size, count } => {
+            let old = cpu.d[reg as usize];
+            let count_value = shift_count_value(cpu, count);
+            let mut value = old & size.mask();
+            let mut carry = cpu.c();
+            let mut x = cpu.x();
+
+            for _ in 0..count_value {
+                let (shifted, next_carry) = roxl_once(value, size, x);
+                value = shifted;
+                carry = next_carry;
+                x = next_carry;
+            }
+
+            let result = match size {
+                EaSize::Byte => (old & 0xFFFF_FF00) | value,
+                EaSize::Word => (old & 0xFFFF_0000) | value,
+                EaSize::Long => value,
+            };
+            cpu.d[reg as usize] = result;
+
+            cpu.set_c(carry);
+            cpu.set_x(x);
+            cpu.set_v(false);
+            cpu.set_n(crate::cpu::n_flag(size, result));
+            cpu.set_z((result & size.mask()) == 0);
+            cpu.cycles += match size {
+                EaSize::Long => 8 + (count_value as u64 * 2),
+                _ => 6 + (count_value as u64 * 2),
+            };
+
+            debug!(
+                "exec ROXL{} {} -> D{}: {} -> {} ccr={}",
+                size.suffix(),
+                shift_count_desc(count),
+                reg,
+                format_value(size, old),
+                format_value(size, result),
+                format_ccr(cpu.sr)
+            );
+        }
+        Opcode::ROXRReg { reg, size, count } => {
+            let old = cpu.d[reg as usize];
+            let count_value = shift_count_value(cpu, count);
+            let mut value = old & size.mask();
+            let mut carry = cpu.c();
+            let mut x = cpu.x();
+
+            for _ in 0..count_value {
+                let (shifted, next_carry) = roxr_once(value, size, x);
+                value = shifted;
+                carry = next_carry;
+                x = next_carry;
+            }
+
+            let result = match size {
+                EaSize::Byte => (old & 0xFFFF_FF00) | value,
+                EaSize::Word => (old & 0xFFFF_0000) | value,
+                EaSize::Long => value,
+            };
+            cpu.d[reg as usize] = result;
+
+            cpu.set_c(carry);
+            cpu.set_x(x);
+            cpu.set_v(false);
+            cpu.set_n(crate::cpu::n_flag(size, result));
+            cpu.set_z((result & size.mask()) == 0);
+            cpu.cycles += match size {
+                EaSize::Long => 8 + (count_value as u64 * 2),
+                _ => 6 + (count_value as u64 * 2),
+            };
+
+            debug!(
+                "exec ROXR{} {} -> D{}: {} -> {} ccr={}",
+                size.suffix(),
+                shift_count_desc(count),
+                reg,
+                format_value(size, old),
+                format_value(size, result),
+                format_ccr(cpu.sr)
+            );
+        }
         Opcode::LSR { reg, size, count } => {
             let old = cpu.d[reg as usize];
             let count_value = shift_count_value(cpu, count);
@@ -559,7 +683,7 @@ pub fn execute<B: crate::bus::Bus>(
             cpu.set_z((result & size.mask()) == 0);
             cpu.cycles += match size {
                 EaSize::Long => 8 + (count_value as u64 * 2),
-                _            => 6 + (count_value as u64 * 2),
+                _ => 6 + (count_value as u64 * 2),
             };
 
             debug!(

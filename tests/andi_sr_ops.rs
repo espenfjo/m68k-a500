@@ -1,6 +1,6 @@
+use m68k_emulator::Cpu68000;
 use m68k_emulator::bus::Bus;
 use m68k_emulator::memory::Ram;
-use m68k_emulator::Cpu68000;
 
 fn write_vector_table(ram: &mut Ram, initial_sp: u32, initial_pc: u32) {
     ram.write_long(0x0000, initial_sp).unwrap();

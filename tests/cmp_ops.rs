@@ -25,7 +25,10 @@ fn cmp_l_ea_to_dn_sets_flags_without_writing_back() {
 
     cpu.step(&mut ram).unwrap();
 
-    assert_eq!(cpu.d[0], 0x0000_0005, "CMP must not write the destination register");
+    assert_eq!(
+        cpu.d[0], 0x0000_0005,
+        "CMP must not write the destination register"
+    );
     assert!(!cpu.z());
     assert!(!cpu.n());
     assert!(!cpu.c());

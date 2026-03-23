@@ -9,18 +9,16 @@ use crate::{
 };
 
 fn valid_unary_ea(ea: &EffectiveAddress) -> bool {
-    !(matches!(
-        ea.mode,
-        EaMode::AddressRegisterDirect | EaMode::Extended
-    ) && (!matches!(ea.mode, EaMode::Extended)
-        || matches!(
-            ea.extended_mode,
-            Some(
-                crate::helpers::EaModeExtended::PcDisplacement
-                    | crate::helpers::EaModeExtended::PcIndex
-                    | crate::helpers::EaModeExtended::Immediate
-            )
-        )))
+    !(matches!(ea.mode, EaMode::AddressRegisterDirect | EaMode::Extended)
+        && (!matches!(ea.mode, EaMode::Extended)
+            || matches!(
+                ea.extended_mode,
+                Some(
+                    crate::helpers::EaModeExtended::PcDisplacement
+                        | crate::helpers::EaModeExtended::PcIndex
+                        | crate::helpers::EaModeExtended::Immediate
+                )
+            )))
 }
 
 pub fn try_decode<B: Bus>(ctx: &mut DecodeCtx<B>) -> Result<Option<Instruction>, CpuError> {
@@ -93,12 +91,20 @@ pub fn execute<B: crate::bus::Bus>(
 
             debug!("exec CLR ea={}", ea,);
             cpu.cycles += match ea.mode {
-                EaMode::DataRegisterDirect => if matches!(size, EaSize::Long) { 6 } else { 4 },
-                _ => if matches!(size, EaSize::Long) {
-                    12 + ea_r_cycles(&ea, EaSize::Long)
-                } else {
-                    8 + ea_r_cycles(&ea, size)
-                },
+                EaMode::DataRegisterDirect => {
+                    if matches!(size, EaSize::Long) {
+                        6
+                    } else {
+                        4
+                    }
+                }
+                _ => {
+                    if matches!(size, EaSize::Long) {
+                        12 + ea_r_cycles(&ea, EaSize::Long)
+                    } else {
+                        8 + ea_r_cycles(&ea, size)
+                    }
+                }
             };
         }
         Opcode::NEG { ea, size } => {
@@ -137,12 +143,20 @@ pub fn execute<B: crate::bus::Bus>(
             ea.post_adjust(cpu, size);
 
             cpu.cycles += match ea.mode {
-                EaMode::DataRegisterDirect => if matches!(size, EaSize::Long) { 6 } else { 4 },
-                _ => if matches!(size, EaSize::Long) {
-                    8 + ea_r_cycles(&ea, EaSize::Long)
-                } else {
-                    8 + ea_r_cycles(&ea, size)
-                },
+                EaMode::DataRegisterDirect => {
+                    if matches!(size, EaSize::Long) {
+                        6
+                    } else {
+                        4
+                    }
+                }
+                _ => {
+                    if matches!(size, EaSize::Long) {
+                        8 + ea_r_cycles(&ea, EaSize::Long)
+                    } else {
+                        8 + ea_r_cycles(&ea, size)
+                    }
+                }
             };
 
             debug!(
@@ -167,12 +181,20 @@ pub fn execute<B: crate::bus::Bus>(
             cpu.set_n(n_flag(size, result));
             // NOT Dn: 4 (B/W), 6 (L); memory: same base + ea_r + 4 for write
             cpu.cycles += match ea.mode {
-                EaMode::DataRegisterDirect => if matches!(size, EaSize::Long) { 6 } else { 4 },
-                _ => if matches!(size, EaSize::Long) {
-                    8 + ea_r_cycles(&ea, EaSize::Long)
-                } else {
-                    8 + ea_r_cycles(&ea, size)
-                },
+                EaMode::DataRegisterDirect => {
+                    if matches!(size, EaSize::Long) {
+                        6
+                    } else {
+                        4
+                    }
+                }
+                _ => {
+                    if matches!(size, EaSize::Long) {
+                        8 + ea_r_cycles(&ea, EaSize::Long)
+                    } else {
+                        8 + ea_r_cycles(&ea, size)
+                    }
+                }
             };
 
             debug!(

@@ -49,10 +49,13 @@ pub fn execute<B: crate::bus::Bus>(
             src.pre_adjust(cpu, size);
             let result = src.read(size, cpu, bus)?;
             dst.write(cpu, bus, size, result)?;
-            cpu.set_z(result & size.mask() == 0);
-            cpu.set_n(n_flag(size, result));
-            cpu.set_c(false);
-            cpu.set_v(false);
+            // MOVEA (destination = address register) does not affect condition codes.
+            if dst.mode != crate::helpers::EaMode::AddressRegisterDirect {
+                cpu.set_z(result & size.mask() == 0);
+                cpu.set_n(n_flag(size, result));
+                cpu.set_c(false);
+                cpu.set_v(false);
+            }
             // MOVE: 4 base + ea read penalty (src) + ea write penalty (dst)
             cpu.cycles += 4 + ea_r_cycles(&src, size) + ea_w_cycles(&dst, size);
             dst.post_adjust(cpu, size);

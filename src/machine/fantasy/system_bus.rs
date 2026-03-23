@@ -42,4 +42,8 @@ impl Bus for SystemBus {
     fn poll_host_io(&mut self) {
         // NOP for fantasy
     }
+
+    fn advance_cycles(&mut self, _delta_cycles: u64) {
+        ()
+    }
 }

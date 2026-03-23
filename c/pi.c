@@ -47,6 +47,7 @@ int pi_digits(char *out, int digits)
     {
         usize out_pos = 0;
         usize len = digits * 10 / 3 + 2;
+        int have_predigit = 0;
 
         for (j = 0; j < digits + 1; ++j)
         {
@@ -62,6 +63,13 @@ int pi_digits(char *out, int digits)
             a[0] = q % 10;
             q = q / 10;
 
+            if (!have_predigit)
+            {
+                predigit = q;
+                have_predigit = 1;
+                continue;
+            }
+
             if (q == 9)
             {
                 ++nines;
@@ -69,7 +77,7 @@ int pi_digits(char *out, int digits)
             else if (q == 10)
             {
                 /* Emit predigit + 1 */
-                if (j == 0)
+                if (out_pos == 0)
                 {
                     out[out_pos++] = (char)('0' + (predigit + 1));
                     out[out_pos++] = '.';
@@ -90,7 +98,7 @@ int pi_digits(char *out, int digits)
             else
             {
                 /* Emit predigit */
-                if (j == 0)
+                if (out_pos == 0)
                 {
                     out[out_pos++] = (char)('0' + predigit);
                     out[out_pos++] = '.';
@@ -108,14 +116,25 @@ int pi_digits(char *out, int digits)
                     --nines;
                 }
             }
-
-            /* Stop once we've produced the requested decimal places */
-            if (j == digits)
-            {
-                out[out_pos] = '\0';
-                break;
-            }
         }
+
+        if (out_pos == 0)
+        {
+            out[out_pos++] = (char)('0' + predigit);
+            out[out_pos++] = '.';
+        }
+        else
+        {
+            out[out_pos++] = (char)('0' + predigit);
+        }
+
+        while (nines != 0)
+        {
+            out[out_pos++] = '9';
+            --nines;
+        }
+
+        out[out_pos] = '\0';
     }
 
     return 0;

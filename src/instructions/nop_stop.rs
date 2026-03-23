@@ -102,16 +102,24 @@ pub fn execute<B: crate::bus::Bus>(
             debug!("exec NOP pc stays at 0x{:08X}", cpu.pc);
         }
         Opcode::STOP { imm } => {
+            if !cpu.s() {
+                return cpu.raise_exception(
+                    _bus,
+                    Exception::PrivilegeViolation,
+                    cpu.pc.wrapping_sub(2),
+                );
+            }
+
             let old_sr = cpu.sr;
-            cpu.sr = imm;
-            cpu.halted = true;
+            cpu.set_sr_word(imm);
+            cpu.stopped = true;
             cpu.cycles += 4;
             debug!(
                 "exec STOP sr {} -> {}",
                 format_sr(old_sr),
                 format_sr(cpu.sr)
             );
-            return Ok(StepResult::Halt);
+            return Ok(StepResult::Continue);
         }
         _ => unreachable!(),
     }
